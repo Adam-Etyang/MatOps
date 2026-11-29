@@ -1,14 +1,48 @@
 #pragma once
 
+#include <algorithm>
 #include <cstddef>
 #include <limits>
-#include <stdexcept>
 #include <span>
+#include <stdexcept>
 #include <vector>
 
 #include "matops/types.hpp"
 
 namespace matops::detail {
+
+inline index normalize_axis(index axis, index rank) {
+  if (axis < 0) {
+    axis += rank;
+  }
+  if (axis < 0 || axis >= rank) {
+    throw std::out_of_range("axis is out of range");
+  }
+  return axis;
+}
+
+inline std::vector<index> broadcast_shapes(std::span<const index> lhs,
+                                           std::span<const index> rhs) {
+  const std::size_t rank = std::max(lhs.size(), rhs.size());
+  std::vector<index> results(rank);
+
+  for (std::size_t i = 0; i < rank; ++i) {
+    const index left = i < lhs.size() ? lhs[lhs.size() - 1 - i] : 1;
+    const index right = i < rhs.size() ? rhs[rhs.size() - 1 - i] : 1;
+
+    if (left == right) {
+      results[rank - 1 - i] = left;
+    } else if (left == 1) {
+      results[rank - 1 - i] = right;
+    } else if (right == 1) {
+      results[rank - 1 - i] = left;
+    } else {
+      throw std::invalid_argument("incompatible broadcast shapes");
+    }
+  }
+
+  return results;
+}
 
 inline index checked_element_count(std::span<const index> dimensions) {
   index count = 1;
@@ -59,4 +93,4 @@ inline void validate_permutation(std::span<const index> axes, index rank) {
   }
 }
 
-}  // namespace matops::detail
+} // namespace matops::detail

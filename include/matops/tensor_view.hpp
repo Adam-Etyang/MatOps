@@ -4,11 +4,13 @@
 #include <concepts>
 #include <initializer_list>
 #include <span>
+#include <stdexcept>
 #include <type_traits>
 #include <utility>
 #include <vector>
 
 #include "matops/detail/tensor_utils.hpp"
+#include "matops/matrix_view.hpp"
 
 namespace matops {
 
@@ -32,7 +34,8 @@ class Tensor_view {
         strides_(strides.begin(), strides.end()),
         size_(detail::checked_element_count(dimensions)) {
     if (shape_.size() != strides_.size()) {
-      throw std::invalid_argument("tensor shape and strides must have the same rank");
+      throw std::invalid_argument(
+          "tensor shape and strides must have the same rank");
     }
     if (size_ != 0 && data_ == nullptr) {
       throw std::invalid_argument("non-empty tensor view requires data");
@@ -66,6 +69,7 @@ class Tensor_view {
   }
 
   [[nodiscard]] bool empty() const noexcept { return size_ == 0; }
+
   [[nodiscard]] bool is_contiguous() const noexcept {
     if (shape_.empty()) {
       return true;
@@ -131,7 +135,10 @@ class Tensor_view {
       new_shape.push_back(shape_[position]);
       new_strides.push_back(strides_[position]);
     }
-    return Tensor_view(data_, new_shape, new_strides);
+    return Tensor_view(
+        data_,
+        std::span<const index>(new_shape.data(), new_shape.size()),
+        std::span<const index>(new_strides.data(), new_strides.size()));
   }
 
   [[nodiscard]] Tensor_view
@@ -145,6 +152,122 @@ class Tensor_view {
       axes[axis] = static_cast<index>(axes.size() - axis - 1);
     }
     return permute(axes);
+  }
+
+  // Fix one index and remove that axis. No data is copied.
+  [[nodiscard]] Tensor_view select(index axis, index position) const {
+    axis = detail::normalize_axis(axis, ndim());
+    const auto axis_index = static_cast<std::size_t>(axis);
+
+    if (position < 0 || position >= shape_[axis_index]) {
+      throw std::out_of_range("select position is out of range");
+    }
+
+    T* new_data = data_;
+    if (size_ != 0) {
+      new_data += position * strides_[axis_index];
+    }
+
+    std::vector<index> new_shape;
+    std::vector<index> new_strides;
+    new_shape.reserve(shape_.size());
+    new_strides.reserve(strides_.size());
+
+    for (std::size_t i = 0; i < shape_.size(); ++i) {
+      if (i == axis_index) {
+        continue;
+      }
+      new_shape.push_back(shape_[i]);
+      new_strides.push_back(strides_[i]);
+    }
+
+    return Tensor_view(
+        new_data,
+        std::span<const index>(new_shape.data(), new_shape.size()),
+        std::span<const index>(new_strides.data(), new_strides.size()));
+  }
+
+  // Restrict one axis to [begin, end). No data is copied.
+  [[nodiscard]] Tensor_view slice(index axis, index begin, index end) const {
+    axis = detail::normalize_axis(axis, ndim());
+    const auto axis_index = static_cast<std::size_t>(axis);
+
+    if (begin < 0 || end < begin || end > shape_[axis_index]) {
+      throw std::out_of_range("slice range is out of range");
+    }
+
+    T* new_data = data_;
+    if (size_ != 0 && begin != 0) {
+      new_data += begin * strides_[axis_index];
+    }
+
+    std::vector<index> new_shape(shape_.begin(), shape_.end());
+    new_shape[axis_index] = end - begin;
+
+    return Tensor_view(
+        new_data,
+        std::span<const index>(new_shape.data(), new_shape.size()),
+        std::span<const index>(strides_.data(), strides_.size()));
+  }
+
+  // Expand size-1 or missing leading axes using stride 0. The result is
+  // read-only because broadcast positions alias the same element.
+  [[nodiscard]] Tensor_view<const std::remove_const_t<T>>
+  broadcast_to(std::span<const index> target_shape) const {
+    using U = std::remove_const_t<T>;
+
+    if (target_shape.size() < shape_.size()) {
+      throw std::invalid_argument(
+          "broadcast target rank is smaller than source rank");
+    }
+
+    if (size_ == 0 && target_shape.empty()) {
+      return Tensor_view<const U>{};
+    }
+
+    std::vector<index> new_shape(target_shape.begin(), target_shape.end());
+    std::vector<index> new_strides(target_shape.size(), 0);
+
+    const std::size_t rank_difference =
+        target_shape.size() - shape_.size();
+
+    for (std::size_t i = 0; i < target_shape.size(); ++i) {
+      if (i < rank_difference) {
+        new_strides[i] = 0;
+        continue;
+      }
+
+      const std::size_t source_axis = i - rank_difference;
+      const index source_extent = shape_[source_axis];
+      const index target_extent = target_shape[i];
+
+      if (source_extent == target_extent) {
+        new_strides[i] = strides_[source_axis];
+      } else if (source_extent == 1) {
+        new_strides[i] = 0;
+      } else {
+        throw std::invalid_argument("incompatible broadcast dimensions");
+      }
+    }
+
+    return Tensor_view<const U>(
+        data_,
+        std::span<const index>(new_shape.data(), new_shape.size()),
+        std::span<const index>(new_strides.data(), new_strides.size()));
+  }
+
+  [[nodiscard]] Tensor_view<const std::remove_const_t<T>>
+  broadcast_to(std::initializer_list<index> target_shape) const {
+    return broadcast_to(std::span<const index>(target_shape));
+  }
+
+  // Convert a rank-2 view into the internal GEMM operand.
+  [[nodiscard]] matrix_view<T> as_matrix_view() const {
+    if (ndim() != 2) {
+      throw std::invalid_argument("as_matrix_view requires a rank-2 tensor");
+    }
+    return matrix_view<T>(
+        data_, shape_[0], shape_[1], strides_[0], strides_[1]);
   }
 
   template <typename U = T>
@@ -203,4 +326,17 @@ class Tensor_view {
 template <typename T>
 using tensor_view = Tensor_view<T>;
 
-}  // namespace matops
+template <typename T>
+[[nodiscard]] Tensor_view<const std::remove_const_t<T>>
+broadcast_to(Tensor_view<T> source, std::span<const index> target_shape) {
+  return source.broadcast_to(target_shape);
+}
+
+template <typename T>
+[[nodiscard]] Tensor_view<const std::remove_const_t<T>>
+broadcast_to(Tensor_view<T> source,
+             std::initializer_list<index> target_shape) {
+  return source.broadcast_to(target_shape);
+}
+
+} // namespace matops
