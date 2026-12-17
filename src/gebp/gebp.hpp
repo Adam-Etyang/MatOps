@@ -67,6 +67,7 @@ void gebp_packed(T alpha, const T* A_packed, const T* B_packed, index M,
   }
 }
 
+
 template <typename T>
 void gebp(T alpha, matrix_view<const T> A_panel, matrix_view<const T> B_panel,
           matrix_view<T> C_tile) {

@@ -24,6 +24,7 @@ extern template void gemm<float>(
     float beta,
     matrix_view<float> C);
 
+
 extern template void gemm<double>(
     double alpha,
     matrix_view<const double> A,

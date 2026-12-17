@@ -27,6 +27,7 @@ endif()
 
 add_library(matops_core STATIC
     src/matrix.cpp
+    src/tensor/matmul.cpp
     src/gemm/gemm_dispatch.cpp
     src/gebp/kernels/SIMD_kernel_float.cpp
     src/runtime/cpu_features.cpp
@@ -85,6 +86,7 @@ if(MATOPS_BUILD_TESTS)
         tests/smoke.cpp
         tests/gebp_test.cpp
         tests/gemm_test.cpp
+        tests/tensor_test.cpp
     )
     target_link_libraries(matops_tests PRIVATE matops_core GTest::gtest_main)
     target_include_directories(matops_tests PRIVATE ${PROJECT_SOURCE_DIR}/src)

@@ -85,8 +85,7 @@ inline void validate_permutation(std::span<const index> axes, index rank) {
 
   std::vector<bool> seen(static_cast<std::size_t>(rank), false);
   for (const index axis : axes) {
-    if (axis < 0 || axis >= rank ||
-        seen[static_cast<std::size_t>(axis)]) {
+    if (axis < 0 || axis >= rank || seen[static_cast<std::size_t>(axis)]) {
       throw std::invalid_argument("axis permutation is invalid");
     }
     seen[static_cast<std::size_t>(axis)] = true;
