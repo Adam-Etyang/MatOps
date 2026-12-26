@@ -86,6 +86,8 @@ if(MATOPS_BUILD_TESTS)
         tests/smoke.cpp
         tests/gebp_test.cpp
         tests/gemm_test.cpp
+        tests/matmul_test.cpp
+        tests/tensordot_test.cpp
         tests/tensor_test.cpp
     )
     target_link_libraries(matops_tests PRIVATE matops_core GTest::gtest_main)
